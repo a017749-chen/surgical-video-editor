@@ -1,0 +1,16 @@
+# Never commit video, frames or case material
+*.mp4
+*.mov
+*.mts
+*.avi
+*.jpg
+*.png
+*.aes
+*.dat
+*.ini
+*.xml
+*.parts/
+work/
+out/
+__pycache__/
+.venv/
