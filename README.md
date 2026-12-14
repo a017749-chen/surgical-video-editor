@@ -13,7 +13,46 @@
 - `pip install numpy pillow`
 - 中文標題字型：`C:/Windows/Fonts/msjh.ttc`（微軟正黑體）
 
-## 流程
+## 10 分鐘精華版（術者風格，預設剪法）
+
+照術者自己用 PowerDirector 剪的 S9 精華版（`s9.pds`）量出來的風格：
+
+- 約 50 段短片段，每段 2–39 秒（中位數約 9 秒），全部原速、保留原音、直接切換、**不加字幕**
+- 依手術順序；切肝後段取樣比前段密約一倍
+- 從 Pringle / 肝門處理開始，結尾停在 ICG 看切除斷面；不留包布、取標本、鏡頭在體外的畫面
+
+| 步驟 | 指令 | 做什麼 |
+|---|---|---|
+| 1 | `python -m svedit.keyframe_prep work/ v1.mp4 v2.mp4` | 只解關鍵影格（>100 倍速）：每 5 秒縮圖 + 每秒灰階動作量 |
+| 2 | `python -m svedit.contact_sheets work/ --step 5 --every 3` | 縮圖總覽、ICG 候選、`stats.csv`（包布判斷用） |
+| 3 | `python -m svedit.pds_clips 術者專案.pds`（有的話） | 讀出術者自己選的片段，可直接當必選片段 |
+| 4 | 人工寫 `plan.txt` | 取樣區間、必選片段（ICG、Pringle、夾閉、切割縫合器…）、略過區間 |
+| 5 | `python -m svedit.highlight_pick work/ plan.txt segments.txt --target 630` | 必選片段 + 各區間平均分箱挑動作最多的幾秒；同時寫 `chapters.txt` |
+| 6 | `python -m svedit.review_sheets clips segments.txt qa.jpg --videos v1.mp4 v2.mp4` | 每段起/中/尾縮圖；紗布、起霧、體外畫面加進 `skip` 後回到步驟 5 |
+| 7 | `python -m svedit.render segments.txt out.mp4 --videos v1.mp4 v2.mp4` | 標題欄留空 = 不加字幕 |
+| 8 | `python -m svedit.green_check out.mp4` + `python -m svedit.review_sheets every out.mp4 out10.jpg` | 包布逐秒檢查 + 成品每 10 秒縮圖總檢 |
+
+要查某些時間點的畫面：`python -m svedit.review_sheets at check.jpg 1:465 1:20:22 2:170 --videos v1.mp4 v2.mp4`（`影片:秒` 或 `影片:分:秒`）。
+
+### plan.txt 格式
+
+```
+span|1|1200|5600|1.2          # 取樣區間：影片|開始秒|結束秒|密度權重（準備期 0.3、切肝 2）
+must|1|1220|1240|Pringle 套帶  # 必選片段；有標籤的會變成 YouTube 章節
+skip|2|2055|2085              # 不取（紗布、起霧、鏡頭、體外）
+```
+
+必選片段的來源（優先順序）：病例資料夾內術者自己的 `.pds` → 以前「夾閉→剪斷」版的事件時間 → 縮圖上看到的 ICG / Pringle / 切割縫合器。
+
+### 經驗
+
+- 動作量補位常挑到**紗布**和鏡頭進出（每台約 2–5 段），一定要看步驟 6 的縮圖再補 `skip`。
+- ICG 螢光的綠色面積也大，`green_check` 會把 ICG 畫面標成疑似包布，要逐一對照 ICG 片段確認。
+- 手術結尾拍到手術室內時綠色可能只有 ~20%，包布規則抓不到，最後一段要手動略過。
+- GTX 1050 Max-Q：3 小時病例步驟 1 約 1.5 分鐘，10 分鐘成品編碼約 3–5 分鐘。
+
+## 20 分鐘版 / 「夾閉→剪斷」版（舊流程）
+
 
 | 步驟 | 指令 | 做什麼 |
 |---|---|---|
@@ -51,6 +90,9 @@
 ## 範例
 
 `examples/lap-s58-glissonean/`：腹腔鏡 S5+S8 肝切除（肝外 Glisson 鞘入路）
+
+- `highlight_10min.plan.txt` → `highlight_10min.segments.txt`、`highlight_10min.chapters.txt`：
+  10 分鐘術者風格精華（17 個必選片段 + 26 個動作量補位，共 43 段、10:44）
 
 - `highlights_20min.segments.txt`：20 分鐘精華（含 ICG、Glisson 鞘分離、脈管處理）
 - `clip_and_cut.events.txt` → `clip_and_cut_10min.segments.txt`：10 分鐘「夾閉→剪斷」版，

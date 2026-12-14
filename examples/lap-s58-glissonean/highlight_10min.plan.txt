@@ -1,0 +1,24 @@
+# 10-min surgeon-style highlight plan for this case (see README: 10 分鐘精華版)
+span|1|420|1200|0.35
+span|1|1200|5600|1.2
+span|2|0|3960|2
+must|1|460|474|膽囊管夾閉
+must|1|1220|1240|Pringle 套帶
+must|1|1648|1665|ICG 腫瘤定位
+must|1|2172|2195|Glisson 鞘蒂結紮
+must|1|2273|2289|Glisson 鞘蒂結紮
+must|1|2425|2442|缺血分界線標記
+must|1|3191|3205|肝內脈管夾閉
+must|1|4072|4092|Glisson 分支夾閉、切斷
+must|1|4536|4556|Hem-o-lok 夾閉
+must|1|4838|4862|脈管夾閉、切斷
+must|2|167|200|Glisson 鞘蒂 Hem-o-lok 夾閉、切斷
+must|2|278|292|Glisson 鞘蒂斷端
+must|2|1295|1317|肝靜脈分支夾閉、切斷
+must|2|2413|2430|Glisson 分支夾閉、切斷
+must|2|2900|2917|肝內脈管夾閉
+must|2|3230|3248|ICG 螢光確認
+must|2|4330|4345|切除斷面
+skip|1|1570|1600
+skip|2|2055|2085
+skip|2|3180|3210

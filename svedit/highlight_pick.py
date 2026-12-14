@@ -1,0 +1,142 @@
+"""Pick a ~10-min highlight in the surgeon's own style.
+
+Style (measured from the surgeon's PowerDirector project of a 2-h S9 case):
+~50 clips of 2-39 s (median ~9 s), all 1x speed, original audio, hard cuts,
+no titles, chronological, later operative phase sampled about twice as densely,
+ending on the ICG check of the cut surface.
+
+Method: key events seen on the contact sheets are kept as `must` clips; the rest
+of the target length is filled by splitting the weighted operative time into
+even bins and taking the most active few seconds of each bin (1 Hz motion from
+keyframe_prep), skipping drapes, dark/overexposed frames and `skip` ranges.
+
+plan.txt, one item per line (`#` starts a comment, also at line end):
+  span|vid|start|end|weight   window to sample; weight = density (e.g. 0.3 prep, 2 transection)
+  must|vid|start|end|label    always kept; a non-empty label becomes a YouTube chapter
+  skip|vid|start|end          never used (gauze, smoke, lens, out of body)
+
+    python -m svedit.highlight_pick work/ plan.txt segments.txt --target 630
+
+Always review the picks (python -m svedit.review_sheets clips ...) and add
+skips: motion picks camera moves in/out of the body and gauze handling.
+"""
+import argparse
+import csv
+from pathlib import Path
+
+import numpy as np
+
+
+def read_plan(path):
+    spans, musts, skips = [], [], []
+    for line in open(path, encoding="utf-8"):
+        p = line.split("#")[0].strip().split("|")   # allows trailing comments
+        if not p[0] or p[0].startswith("#"):
+            continue
+        if p[0] == "span":
+            spans.append((int(p[1]), float(p[2]), float(p[3]), float(p[4])))
+        elif p[0] == "must":
+            musts.append((int(p[1]), float(p[2]), float(p[3]), p[4] if len(p) > 4 else ""))
+        elif p[0] == "skip":
+            skips.append((int(p[1]), float(p[2]), float(p[3])))
+    return spans, musts, skips
+
+
+def motion_scores(work, vids, spans, skips):
+    stats = list(csv.DictReader(open(work / "stats.csv")))
+    score = {}
+    for v in vids:
+        raw = np.fromfile(work / f"m{v}.raw", np.uint8).reshape(-1, 45, 80).astype(np.int16)
+        m = np.abs(np.diff(raw, axis=0)).mean(axis=(1, 2))
+        n = len(m)
+        bright = raw.mean(axis=(1, 2))[1:]
+        m = np.minimum(m, np.percentile(m, 97))          # camera whips should not dominate
+        m = np.convolve(m, np.ones(5) / 5, "same")
+        wt = np.zeros(n)
+        for vv, a, b, k in spans:
+            if vv == v:
+                wt[int(a):min(n, int(b))] = k
+        for t in np.where((bright > 165) | (bright < 18))[0]:
+            wt[max(0, t - 6):t + 6] = 0
+        for vv, a, b in skips:
+            if vv == v:
+                wt[int(a):min(n, int(b))] = 0
+        for r in stats:                                  # drapes / out of body / dark
+            if int(r["vid"]) != v:
+                continue
+            t = int(r["t"])
+            drape = float(r["green"]) >= 0.3 and float(r["neon"]) < 0.03   # ICG is green too
+            if drape or float(r["bright"]) < 25 or float(r["bright"]) > 200:
+                wt[max(0, t - 8):t + 8] = 0
+        score[v] = m * wt
+    return score
+
+
+def pick(score, spans, musts, target, avg):
+    clips = [(v, a, b, lab) for v, a, b, lab in musts]
+    total = sum(b - a for v, a, b, _ in clips)
+    for v, a, b, _ in clips:
+        score[v][max(0, int(a) - 20):int(b) + 20] = 0
+    nfill = max(1, int((target - total) / avg))
+    binw = sum((b - a) * k for v, a, b, k in spans) / nfill
+    for v, a0, b0, k in spans:
+        nb = max(1, round((b0 - a0) * k / binw))
+        edges = np.linspace(a0, b0, nb + 1)
+        s = score[v]
+        for i in range(nb):
+            lo, hi = int(edges[i]), min(len(s), int(edges[i + 1]))
+            if hi - lo < 8 or s[lo:hi].max() <= 0:
+                continue
+            t = lo + int(s[lo:hi].argmax())
+            thr = 0.6 * s[t]
+            a = b = t
+            while a > lo and s[a - 1] > thr and t - a < 5:
+                a -= 1
+            while b < hi - 1 and s[b + 1] > thr and b - t < 9:
+                b += 1
+            if b - a < 7:
+                a, b = max(lo, t - 4), min(hi - 1, t + 5)
+            clips.append((v, a, b + 1, ""))
+            total += b + 1 - a
+    clips.sort(key=lambda c: (c[0], c[1]))
+    return clips, total
+
+
+def chapters(clips):
+    out, pos = [], 0
+    for v, a, b, lab in clips:
+        if lab and not (out and (out[-1][1] == lab or pos - out[-1][0] < 10)):
+            out.append((pos, lab))
+        pos += int(b) - int(a)
+    if not out or out[0][0] > 0:
+        out.insert(0, (0, "手術開始"))
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("work", type=Path, help="folder from keyframe_prep + contact_sheets")
+    ap.add_argument("plan", type=Path)
+    ap.add_argument("out", type=Path, help="segments.txt for svedit.render (labels empty = no titles)")
+    ap.add_argument("--target", type=float, default=630, help="seconds (default 630 = 10.5 min)")
+    ap.add_argument("--avg", type=float, default=12, help="average fill-clip length in seconds")
+    ap.add_argument("--chapters", type=Path, help="default: chapters.txt next to OUT")
+    args = ap.parse_args()
+
+    spans, musts, skips = read_plan(args.plan)
+    vids = sorted({s[0] for s in spans} | {m[0] for m in musts})
+    score = motion_scores(args.work, vids, spans, skips)
+    clips, total = pick(score, spans, musts, args.target, args.avg)
+
+    with open(args.out, "w", encoding="utf-8") as f:
+        for v, a, b, _ in clips:
+            f.write(f"{v}|{int(a)}|{int(b)}|\n")
+    chap = args.chapters or args.out.with_name("chapters.txt")
+    with open(chap, "w", encoding="utf-8") as f:
+        for p, lab in chapters(clips):
+            f.write(f"{p // 60}:{p % 60:02d} {lab}\n")
+    print(f"{len(clips)} clips, {total:.0f} s ({len(musts)} must); chapters -> {chap}")
+
+
+if __name__ == "__main__":
+    main()
