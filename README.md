@@ -8,10 +8,11 @@
 
 ## 需求
 
-- Windows + NVIDIA 顯卡（已在 GTX 1050 Max-Q、驅動 581.57 測試）
-- FFmpeg 8.x（需含 `h264_nvenc`）、Python 3.10+
-- `pip install numpy pillow`
-- 中文標題字型：`C:/Windows/Fonts/msjh.ttc`（微軟正黑體）
+- Windows + NVIDIA 顯卡（已在 GTX 1050 Max-Q 驅動 581.57、RTX 3060 Laptop 驅動 610.62 測試；主要指令皆支援 `--cpu` fallback）
+- FFmpeg 8.x / 9.x（需含 `h264_nvenc`）、Python 3.10+
+- `pip install -r requirements.txt`（`numpy`、`pillow`）
+- 中文標題字型：`C:/Windows/Fonts/msjh.ttc`（微軟正黑體，可用 `SVEDIT_FONT` 覆寫）
+- 環境自檢：`python -m svedit.doctor`（檢查套件、FFmpeg、字型與 NVENC/CUDA 實測）
 
 ## 10 分鐘精華版（術者風格，預設剪法）
 
@@ -20,7 +21,7 @@
 1. **不加東西**：一條影片軌 + 原始聲音；沒有字幕、轉場、淡入淡出、配樂，直接切換。
    （只有研討會版本才加標題頁和片尾。）
 2. **嚴格照手術順序**：10 份專案沒有任何一段倒回前面的時間。
-3. **原速**：幾乎全部 1 倍速；較長的重建手術另外輸出一支 1.5–1.8 倍速版本。
+3. **原速**：幾乎全部 1 倍速；較長的重建手術另外輸出一支 1.5–1.8 倍速版本（可用 `render --speed 1.5`）。
 4. **片段長度看內容**：切肝步驟用短片段（中位數 9–10 秒）；吻合、縫合保留長段
    （膽管空腸吻合中位數 33 秒、胃空腸吻合 19 秒），讓縫合過程連貫。
 5. **片名講的技巧整段保留**：例如右前 Glisson 入路，鞘蒂剝離連續 6.8 分鐘不剪，其他步驟 4–10 秒。
@@ -33,28 +34,37 @@
 
 | 步驟 | 指令 | 做什麼 |
 |---|---|---|
-| 1 | `python -m svedit.keyframe_prep work/ v1.mp4 v2.mp4` | 只解關鍵影格（>100 倍速）：每 5 秒縮圖 + 每秒灰階動作量 |
-| 2 | `python -m svedit.contact_sheets work/ --step 5 --every 3` | 縮圖總覽、ICG 候選、`stats.csv`（包布判斷用） |
+| 1 | `python -m svedit.keyframe_prep work/ v1.mp4 v2.mp4` | 只解關鍵影格（>100 倍速）：預設每 5 秒縮圖（細抓血管可改 `--step 2`）+ 每秒灰階動作量 |
+| 2 | `python -m svedit.contact_sheets work/ --step 5 --every 3` | 縮圖總覽、ICG 候選、`stats.csv`（若步驟 1 用 `--step 2`，這裡也配 `--step 2`） |
 | 3 | `python -m svedit.pds_clips 術者專案.pds`（有的話） | 讀出術者自己選的片段，可直接當必選片段 |
-| 4 | 人工寫 `plan.txt` | 取樣區間、必選片段（ICG、Pringle、夾閉、切割縫合器…）、略過區間 |
-| 5 | `python -m svedit.highlight_pick work/ plan.txt segments.txt --target 630` | 必選片段 + 各區間平均分箱挑動作最多的幾秒；同時寫 `chapters.txt` |
-| 6 | `python -m svedit.review_sheets clips segments.txt qa.jpg --videos v1.mp4 v2.mp4` | 每段起/中/尾縮圖；紗布、起霧、體外畫面加進 `skip` 後回到步驟 5 |
-| 7 | `python -m svedit.render segments.txt out.mp4 --videos v1.mp4 v2.mp4` | 標題欄留空 = 不加字幕 |
+| 4 | 人工寫 `plan.txt` | 取樣區間、必選片段（`must` / `keep`）、大血管夾閉+切斷雙段（`vessel`）、略過區間（`skip`） |
+| 5 | `python -m svedit.highlight_pick work/ plan.txt segments.txt --target 630` | 必選／保留／血管雙段 + 各區間依權重分攤長度挑片段；同時寫 `chapters.txt` |
+| 6 | `python -m svedit.review_sheets clips segments.txt qa.jpg --videos v1.mp4 v2.mp4` | 每段起/中/尾縮圖；另可用 `review_sheets vessels plan.txt vqa.jpg` 專查血管夾閉+切斷 |
+| 7 | `python -m svedit.render segments.txt out.mp4 --videos v1.mp4 v2.mp4` | 標題欄留空 = 不加字幕；重建倍速版加 `--speed 1.5` |
 | 8 | `python -m svedit.green_check out.mp4` + `python -m svedit.review_sheets every out.mp4 out10.jpg` | 包布逐秒檢查 + 成品每 10 秒縮圖總檢 |
 
 要查某些時間點的畫面：`python -m svedit.review_sheets at check.jpg 1:465 1:20:22 2:170 --videos v1.mp4 v2.mp4`（`影片:秒` 或 `影片:分:秒`）。
 
+要以每 1–2 秒密集展開某段時間窗（精準抓大血管上夾與剪斷的秒數）：
+`python -m svedit.review_sheets window zoom.jpg 2:160:270 --step 2 --videos v1.mp4 v2.mp4`
+
+要專查 `plan.txt` 裡所有血管段有沒有兼顧「夾閉＋切斷」（單段血管 `must` 還會往後多抓 `+10/+20/+30s` 供確認）：
+`python -m svedit.review_sheets vessels plan.txt vessels_qa.jpg --videos v1.mp4 v2.mp4`
+
 ### plan.txt 格式
 
 ```
-span|1|1200|5600|1.2          # 取樣區間：影片|開始秒|結束秒|密度權重（準備期 0.3、切肝 2）
-span|2|3000|4200|2|30         # 第 6 欄 = 這個區間的片段長度（秒），吻合/縫合用 20–35；省略 = 短片段
-must|1|1220|1240|Pringle 套帶  # 必選片段；有標籤的會變成 YouTube 章節
-keep|1|1706|2126|Glisson 鞘蒂剝離  # 同 must，用在片名講的關鍵技巧：整段不剪，幾分鐘也可以
-skip|2|2055|2085              # 不取（紗布、起霧、鏡頭、體外）
+span|1|1200|5600|1.2                           # 取樣區間：影片|開始秒|結束秒|密度權重（準備期 0.3、切肝 2）
+span|2|3000|4200|2|30                          # 第 6 欄 = 這個區間的片段長度（秒），吻合/縫合用 20–35；省略 = 短片段
+must|1|1220|1240|Pringle 套帶                   # 必選片段；有標籤的會變成 YouTube 章節
+keep|1|1706|2126|Glisson 鞘蒂剝離              # 同 must，用在片名講的關鍵技巧：整段不剪，幾分鐘也可以
+vessel|2|167|180|245|258|Glisson 鞘蒂夾閉、切斷  # 大血管雙段跳切：夾閉起|夾閉迄|切斷起|切斷迄|標籤（跳過中間換器械空檔，共用一個章節）
+skip|2|2055|2085                               # 不取（紗布、起霧、鏡頭、體外）
 ```
 
-長片段只會沿著可用的秒數延伸，不會跨進包布、太暗或 `skip` 的區間。
+- 長片段只會沿著可用的秒數延伸，不會跨進包布、太暗或 `skip` 的區間。
+- **大血管（porta hepatis / Glisson / 肝靜脈）建議用 `vessel` 雙段跳切**：上夾關鍵動作約 8–15 秒 → 直接切到剪斷／stapler 離斷約 8–15 秒（若兩段間隔 ≤ 2 秒會自動合併為連續一段）；中間換器械空檔會被遮罩，不會被補位誤挑。
+- 若 `must` 標籤含血管、肝門、Glisson、肝靜脈、夾閉、切斷等關鍵字卻只寫成單一段，`highlight_pick` 會在 stderr 提醒確認是否漏掉切斷畫面（`keep` 整段保留不觸發此提醒）。
 
 必選片段的來源（優先順序）：病例資料夾內術者自己的 `.pds` → 以前「夾閉→剪斷」版的事件時間 → 縮圖上看到的 ICG / Pringle / 切割縫合器。
 
