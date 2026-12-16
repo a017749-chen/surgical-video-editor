@@ -16,7 +16,8 @@ from PIL import Image, ImageDraw
 
 
 def frame_stats(path):
-    a = np.asarray(Image.open(path).convert("RGB"), dtype=np.int16)
+    with Image.open(path) as im:
+        a = np.asarray(im.convert("RGB"), dtype=np.int16)
     r, g, b = a[..., 0], a[..., 1], a[..., 2]
     green = (g > 70) & (g > r * 1.35) & (g > b * 1.25)
     neon = (g > 170) & (r < 150) & (b < 120) & (g - r > 80)
@@ -36,7 +37,8 @@ def sheets(tiles, out_dir, name, cols, rows, tw, th):
         d = ImageDraw.Draw(sheet)
         for k, r in enumerate(tiles[n:n + per]):
             x, y = (k % cols) * tw, (k // cols) * (th + 16)
-            sheet.paste(Image.open(r["path"]).resize((tw, th)), (x, y + 16))
+            with Image.open(r["path"]) as im:
+                sheet.paste(im.resize((tw, th)), (x, y + 16))
             d.text((x + 2, y + 2), f"v{r['vid']} {hms(r['t'])} g{r['green']*100:.0f}%", fill="yellow")
         sheet.save(out_dir / f"{name}_{n // per:02d}.jpg", quality=85)
 
@@ -60,7 +62,10 @@ def main():
             rows_out.append(dict(vid=vid, t=i * args.step, path=str(p),
                                  green=green, neon=neon, bright=bright))
 
-    with open(args.work / "stats.csv", "w", newline="") as fh:
+    if not rows_out:
+        raise SystemExit("no extracted frames found in work/f*")
+
+    with open(args.work / "stats.csv", "w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=rows_out[0].keys())
         w.writeheader()
         w.writerows(rows_out)

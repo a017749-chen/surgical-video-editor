@@ -19,7 +19,8 @@ ATTR = re.compile(r'(\w+)="([^"]*)"')
 
 
 def read_clips(path):
-    text = open(path, encoding="utf-8", errors="replace").read()
+    with open(path, encoding="utf-8-sig", errors="replace") as fh:
+        text = fh.read()
     if "&lt;" in text:
         text = html.unescape(text)
     srcs = {}
