@@ -11,9 +11,17 @@ even bins and taking the most active few seconds of each bin (1 Hz motion from
 keyframe_prep), skipping drapes, dark/overexposed frames and `skip` ranges.
 
 plan.txt, one item per line (`#` starts a comment, also at line end):
-  span|vid|start|end|weight   window to sample; weight = density (e.g. 0.3 prep, 2 transection)
+  span|vid|start|end|weight[|cliplen]
+        window to sample; weight = density (e.g. 0.3 prep, 2 transection).
+        cliplen (s) = fill-clip length for this window, e.g. 35 for anastomosis /
+        suturing so the stitch sequence stays continuous; default --avg (short clips)
   must|vid|start|end|label    always kept; a non-empty label becomes a YouTube chapter
+  keep|vid|start|end|label    same as must, for the key technique named in the title:
+                              one long uncut segment (minutes are fine)
   skip|vid|start|end          never used (gauze, smoke, lens, out of body)
+
+The surgeon's library: resection steps median ~9 s; anastomosis 20-35 s;
+the titled technique kept uncut (e.g. a 6.8-min Glissonean pedicle dissection).
 
     python -m svedit.highlight_pick work/ plan.txt segments.txt --target 630
 
@@ -34,8 +42,9 @@ def read_plan(path):
         if not p[0] or p[0].startswith("#"):
             continue
         if p[0] == "span":
-            spans.append((int(p[1]), float(p[2]), float(p[3]), float(p[4])))
-        elif p[0] == "must":
+            clen = float(p[5]) if len(p) > 5 and p[5] else None
+            spans.append((int(p[1]), float(p[2]), float(p[3]), float(p[4]), clen))
+        elif p[0] in ("must", "keep"):
             musts.append((int(p[1]), float(p[2]), float(p[3]), p[4] if len(p) > 4 else ""))
         elif p[0] == "skip":
             skips.append((int(p[1]), float(p[2]), float(p[3])))
@@ -53,7 +62,7 @@ def motion_scores(work, vids, spans, skips):
         m = np.minimum(m, np.percentile(m, 97))          # camera whips should not dominate
         m = np.convolve(m, np.ones(5) / 5, "same")
         wt = np.zeros(n)
-        for vv, a, b, k in spans:
+        for vv, a, b, k, _ in spans:
             if vv == v:
                 wt[int(a):min(n, int(b))] = k
         for t in np.where((bright > 165) | (bright < 18))[0]:
@@ -77,10 +86,13 @@ def pick(score, spans, musts, target, avg):
     total = sum(b - a for v, a, b, _ in clips)
     for v, a, b, _ in clips:
         score[v][max(0, int(a) - 20):int(b) + 20] = 0
-    nfill = max(1, int((target - total) / avg))
-    binw = sum((b - a) * k for v, a, b, k in spans) / nfill
-    for v, a0, b0, k in spans:
-        nb = max(1, round((b0 - a0) * k / binw))
+    budget = max(avg, target - total)              # seconds left for fill clips
+    weight = sum((b - a) * k for v, a, b, k, _ in spans)
+    nfill = max(1, int(budget / avg))
+    for v, a0, b0, k, clen in spans:
+        # each span gets a share of the budget by weighted length, cut into clips of its own length
+        share = (b0 - a0) * k / weight
+        nb = max(1, round(share * budget / clen) if clen else round(share * nfill))
         edges = np.linspace(a0, b0, nb + 1)
         s = score[v]
         for i in range(nb):
@@ -88,6 +100,19 @@ def pick(score, spans, musts, target, avg):
             if hi - lo < 8 or s[lo:hi].max() <= 0:
                 continue
             t = lo + int(s[lo:hi].argmax())
+            if clen:                                   # long continuous clip around the peak,
+                L = int(clen)                          # grown only over usable seconds (s > 0)
+                a, b = t, t + 1
+                while a > lo and s[a - 1] > 0 and t - a < L // 3:
+                    a -= 1
+                while b < hi and s[b] > 0 and b - a < L:
+                    b += 1
+                while a > lo and s[a - 1] > 0 and b - a < L:
+                    a -= 1
+                if b - a >= 5:
+                    clips.append((v, a, b, ""))
+                    total += b - a
+                continue
             thr = 0.6 * s[t]
             a = b = t
             while a > lo and s[a - 1] > thr and t - a < 5:
