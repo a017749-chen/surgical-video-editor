@@ -16,6 +16,8 @@
 
 ## 10 分鐘精華版（術者風格，預設剪法）
 
+完整頻道風格規範見 [docs/CHANNEL_STYLE.md](docs/CHANNEL_STYLE.md) 與 [AGENTS.md](AGENTS.md)（依據頻道 `@changgungmemorialhospitalk672` 整理）。
+
 ### 剪片原則（整理自術者 2022–2024 年的 32 支成品、10 份 PowerDirector 專案）
 
 1. **不加東西**：一條影片軌 + 原始聲音；沒有字幕、轉場、淡入淡出、配樂，直接切換。
@@ -38,7 +40,7 @@
 | 2 | `python -m svedit.contact_sheets work/ --step 5 --every 3` | 縮圖總覽、ICG 候選、`stats.csv`（若步驟 1 用 `--step 2`，這裡也配 `--step 2`） |
 | 3 | `python -m svedit.pds_clips 術者專案.pds`（有的話） | 讀出術者自己選的片段，可直接當必選片段 |
 | 4 | 人工寫 `plan.txt` | 取樣區間、必選片段（`must` / `keep`）、大血管夾閉+切斷雙段（`vessel`）、略過區間（`skip`） |
-| 5 | `python -m svedit.highlight_pick work/ plan.txt segments.txt --target 630` | 必選／保留／血管雙段 + 各區間依權重分攤長度挑片段；同時寫 `chapters.txt` |
+| 5 | `python -m svedit.highlight_pick work/ plan.txt segments.txt --preset major-liver` | 依頻道 5 種原型（`technique` / `minor-liver` / `major-liver` / `anastomosis` / `short`，或 `--target 630`）挑片段；同時寫 `chapters.txt` |
 | 6 | `python -m svedit.review_sheets clips segments.txt qa.jpg --videos v1.mp4 v2.mp4` | 每段起/中/尾縮圖；另可用 `review_sheets vessels plan.txt vqa.jpg` 專查血管夾閉+切斷 |
 | 7 | `python -m svedit.render segments.txt out.mp4 --videos v1.mp4 v2.mp4` | 標題欄留空 = 不加字幕；重建倍速版加 `--speed 1.5` |
 | 8 | `python -m svedit.green_check out.mp4` + `python -m svedit.review_sheets every out.mp4 out10.jpg` | 包布逐秒檢查 + 成品每 10 秒縮圖總檢 |

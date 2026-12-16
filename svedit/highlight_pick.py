@@ -26,6 +26,14 @@ The surgeon's library: resection steps median ~9 s; anastomosis 20-35 s;
 the titled technique kept uncut (e.g. a 6.8-min Glissonean pedicle dissection).
 
     python -m svedit.highlight_pick work/ plan.txt segments.txt --target 630
+    python -m svedit.highlight_pick work/ plan.txt segments.txt --preset major-liver
+
+Presets (--preset, derived from the surgeon's YouTube channel):
+  technique     3-7 min  (target 300s, avg 10s)  single approach / vessel control
+  minor-liver   4-7 min  (target 360s, avg 10s)  partial / minor hepatectomy
+  major-liver   6.5-12m  (target 570s, avg 10s)  major / complex hepatectomy
+  anastomosis   8-10.5m  (target 540s, avg 25s, default cliplen 25s)  reconstruction
+  short         2-4 min  (target 180s, avg 10s)  minor procedure / short clip
 
 Always review the picks (python -m svedit.review_sheets clips / vessels ...)
 and add skips: motion picks camera moves in/out of the body and gauze handling.
@@ -42,6 +50,14 @@ VESSEL_KEYWORDS = (
     "glisson", "portal", "hepatic vein", "vein", "artery",
     "hem-o-lok", "hemolok", "clip", "stapler", "endo-gia",
 )
+
+PRESETS = {
+    "technique":   dict(target=300, avg=10, default_clen=None),
+    "minor-liver": dict(target=360, avg=10, default_clen=None),
+    "major-liver": dict(target=570, avg=10, default_clen=None),
+    "anastomosis": dict(target=540, avg=25, default_clen=25),
+    "short":       dict(target=180, avg=10, default_clen=None),
+}
 
 
 def is_vessel_label(label: str) -> bool:
@@ -105,7 +121,7 @@ def motion_scores(work, vids, spans, skips):
     return score
 
 
-def pick(score, spans, musts, target, avg, vessels=(), keeps=()):
+def pick(score, spans, musts, target, avg, vessels=(), keeps=(), default_clen=None):
     clips = [(v, a, b, lab) for v, a, b, lab in musts]
     clips.extend((v, a, b, lab) for v, a, b, lab in keeps)
     for v, a, b, _ in clips:
@@ -124,9 +140,10 @@ def pick(score, spans, musts, target, avg, vessels=(), keeps=()):
         budget = max(avg, target - total)              # seconds left for fill clips
         nfill = max(1, int(budget / avg))
         for v, a0, b0, k, clen in spans:
+            eff_clen = clen if clen is not None else default_clen
             # each span gets a share of the budget by weighted length, cut into clips of its own length
             share = (b0 - a0) * k / weight
-            nb = max(1, round(share * budget / clen) if clen else round(share * nfill))
+            nb = max(1, round(share * budget / eff_clen) if eff_clen else round(share * nfill))
             edges = np.linspace(a0, b0, nb + 1)
             s = score[v]
             for i in range(nb):
@@ -134,8 +151,8 @@ def pick(score, spans, musts, target, avg, vessels=(), keeps=()):
                 if hi - lo < 8 or s[lo:hi].max() <= 0:
                     continue
                 t = lo + int(s[lo:hi].argmax())
-                if clen:                               # long continuous clip around the peak,
-                    L = int(clen)                      # grown only over usable seconds (s > 0)
+                if eff_clen:                           # long continuous clip around the peak,
+                    L = int(eff_clen)                  # grown only over usable seconds (s > 0)
                     a, b = t, t + 1
                     while a > lo and s[a - 1] > 0 and t - a < L // 3:
                         a -= 1
@@ -177,10 +194,22 @@ def main():
     ap.add_argument("work", type=Path, help="folder from keyframe_prep + contact_sheets")
     ap.add_argument("plan", type=Path)
     ap.add_argument("out", type=Path, help="segments.txt for svedit.render (labels empty = no titles)")
-    ap.add_argument("--target", type=float, default=630, help="seconds (default 630 = 10.5 min)")
-    ap.add_argument("--avg", type=float, default=12, help="average fill-clip length in seconds")
+    ap.add_argument("--preset", choices=sorted(PRESETS),
+                    help="channel style preset (sets default --target and --avg; explicit flags override)")
+    ap.add_argument("--target", type=float, default=None, help="seconds (default 630 = 10.5 min, or preset default)")
+    ap.add_argument("--avg", type=float, default=None, help="average fill-clip length in seconds (default 12, or preset default)")
     ap.add_argument("--chapters", type=Path, help="default: chapters.txt next to OUT")
     args = ap.parse_args()
+
+    if args.preset:
+        p = PRESETS[args.preset]
+        target = p["target"] if args.target is None else args.target
+        avg = p["avg"] if args.avg is None else args.avg
+        default_clen = p["default_clen"]
+    else:
+        target = 630.0 if args.target is None else args.target
+        avg = 12.0 if args.avg is None else args.avg
+        default_clen = None
 
     spans, musts, skips, vessels, keeps = read_plan(args.plan)
     for v, a, b, lab in musts:
@@ -194,7 +223,7 @@ def main():
         {s[0] for s in spans} | {m[0] for m in musts} | {k[0] for k in keeps} | {vv[0] for vv in vessels}
     )
     score = motion_scores(args.work, vids, spans, skips)
-    clips, total = pick(score, spans, musts, args.target, args.avg, vessels=vessels, keeps=keeps)
+    clips, total = pick(score, spans, musts, target, avg, vessels=vessels, keeps=keeps, default_clen=default_clen)
 
     with open(args.out, "w", encoding="utf-8") as f:
         for v, a, b, _ in clips:
