@@ -162,7 +162,7 @@ def main():
         elif args.cmd == "vessels":
             _, musts, _, vessels, _ = read_plan(args.plan)
             items = [("vessel", v, ca, cb, xa, xb, lab) for v, ca, cb, xa, xb, lab in vessels]
-            items.extend(("must", v, a, b, lab) for v, a, b, lab in musts if is_vessel_label(lab))
+            items.extend(("must", v, a, b, lab) for v, a, b, lab, *_ in musts if is_vessel_label(lab))
             if not items:
                 raise SystemExit("no vessel or vessel-labelled must entries found in plan")
             items.sort(key=lambda item: (item[1], item[2]))
