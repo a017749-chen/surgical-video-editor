@@ -16,9 +16,10 @@ plan.txt, one item per line (`#` starts a comment, also at line end):
         window to sample; weight = density (e.g. 0.3 prep, 2 transection).
         cliplen (s) = fill-clip length for this window, e.g. 35 for anastomosis /
         suturing so the stitch sequence stays continuous; default --avg (short clips)
-  must|vid|start|end|label                    always kept; a non-empty label becomes a YouTube chapter
-  keep|vid|start|end|label                    same as must, for the key technique named in the title:
-                                              one long uncut segment (minutes are fine)
+  must|vid|start|end|label[|speed]          always kept; a non-empty label becomes a YouTube chapter;
+                                              optional speed multiplier (e.g. 1.5 for complete suturing)
+  keep|vid|start|end|label[|speed]          same as must, for the key technique named in the title or
+                                              complete suturing/repair: one long uncut segment (minutes are fine)
   vessel|vid|clip_a|clip_b|cut_a|cut_b|label  paired clip + cut jump-cut, sharing one chapter
   skip|vid|start|end                          never used (gauze, smoke, lens, out of body)
 
@@ -40,6 +41,7 @@ and add skips: motion picks camera moves in/out of the body and gauze handling.
 """
 import argparse
 import csv
+import math
 import sys
 from pathlib import Path
 
@@ -66,6 +68,20 @@ def is_vessel_label(label: str) -> bool:
     return any(k in low for k in VESSEL_KEYWORDS)
 
 
+def _parse_speed(raw: str, line: str) -> float | None:
+    """Parse optional playback speed multiplier from a plan line."""
+    s = raw.strip()
+    if not s:
+        return None
+    try:
+        sp = float(s)
+    except ValueError as exc:
+        raise ValueError(f"invalid speed {s!r}: {line.strip()}") from exc
+    if not math.isfinite(sp) or sp <= 0:
+        raise ValueError(f"speed must be finite and > 0, got {s!r}: {line.strip()}")
+    return sp
+
+
 def read_plan(path):
     spans, musts, skips, vessels, keeps = [], [], [], [], []
     with open(path, encoding="utf-8-sig") as fh:
@@ -77,9 +93,11 @@ def read_plan(path):
                 clen = float(p[5]) if len(p) > 5 and p[5] else None
                 spans.append((int(p[1]), float(p[2]), float(p[3]), float(p[4]), clen))
             elif p[0] == "must":
-                musts.append((int(p[1]), float(p[2]), float(p[3]), p[4] if len(p) > 4 else ""))
+                sp = _parse_speed(p[5], line) if len(p) > 5 else None
+                musts.append((int(p[1]), float(p[2]), float(p[3]), p[4] if len(p) > 4 else "", sp))
             elif p[0] == "keep":
-                keeps.append((int(p[1]), float(p[2]), float(p[3]), p[4] if len(p) > 4 else ""))
+                sp = _parse_speed(p[5], line) if len(p) > 5 else None
+                keeps.append((int(p[1]), float(p[2]), float(p[3]), p[4] if len(p) > 4 else "", sp))
             elif p[0] == "vessel":
                 v, ca, cb, xa, xb = int(p[1]), float(p[2]), float(p[3]), float(p[4]), float(p[5])
                 if cb <= ca or xb <= xa:
@@ -122,19 +140,25 @@ def motion_scores(work, vids, spans, skips):
 
 
 def pick(score, spans, musts, target, avg, vessels=(), keeps=(), default_clen=None):
-    clips = [(v, a, b, lab) for v, a, b, lab in musts]
-    clips.extend((v, a, b, lab) for v, a, b, lab in keeps)
-    for v, a, b, _ in clips:
+    clips = [
+        (item[0], item[1], item[2], item[3], item[4] if len(item) > 4 else None)
+        for item in musts
+    ]
+    clips.extend(
+        (item[0], item[1], item[2], item[3], item[4] if len(item) > 4 else None)
+        for item in keeps
+    )
+    for v, a, b, _, _ in clips:
         score[v][max(0, int(a) - 20):int(b) + 20] = 0
     for v, ca, cb, xa, xb, lab in vessels:
         if xa <= cb + 2.0:
-            clips.append((v, min(ca, xa), max(cb, xb), lab))
+            clips.append((v, min(ca, xa), max(cb, xb), lab, None))
         else:
-            clips.append((v, ca, cb, lab))
-            clips.append((v, xa, xb, ""))
+            clips.append((v, ca, cb, lab, None))
+            clips.append((v, xa, xb, "", None))
         score[v][max(0, int(min(ca, xa)) - 15):int(max(cb, xb)) + 15] = 0
 
-    total = sum(b - a for v, a, b, _ in clips)
+    total = sum((b - a) / (sp if sp else 1.0) for v, a, b, _, sp in clips)
     weight = sum((b - a) * k for v, a, b, k, _ in spans)
     if spans and weight > 0 and total < target:
         budget = max(avg, target - total)              # seconds left for fill clips
@@ -161,7 +185,7 @@ def pick(score, spans, musts, target, avg, vessels=(), keeps=(), default_clen=No
                     while a > lo and s[a - 1] > 0 and b - a < L:
                         a -= 1
                     if b - a >= 5:
-                        clips.append((v, a, b, ""))
+                        clips.append((v, a, b, "", None))
                         total += b - a
                     continue
                 thr = 0.6 * s[t]
@@ -172,18 +196,21 @@ def pick(score, spans, musts, target, avg, vessels=(), keeps=(), default_clen=No
                     b += 1
                 if b - a < 7:
                     a, b = max(lo, t - 4), min(hi - 1, t + 5)
-                clips.append((v, a, b + 1, ""))
+                clips.append((v, a, b + 1, "", None))
                 total += b + 1 - a
     clips.sort(key=lambda c: (c[0], c[1]))
     return clips, total
 
 
 def chapters(clips):
-    out, pos = [], 0
-    for v, a, b, lab in clips:
-        if lab and not (out and (out[-1][1] == lab or pos - out[-1][0] < 10)):
-            out.append((pos, lab))
-        pos += int(b) - int(a)
+    out, pos = [], 0.0
+    for clip in clips:
+        a, b, lab = clip[1], clip[2], clip[3]
+        sp = clip[4] if len(clip) > 4 and clip[4] else 1.0
+        sec = int(round(pos))
+        if lab and not (out and (out[-1][1] == lab or sec - out[-1][0] < 10)):
+            out.append((sec, lab))
+        pos += (float(b) - float(a)) / sp
     if not out or out[0][0] > 0:
         out.insert(0, (0, "手術開始"))
     return out
@@ -212,7 +239,7 @@ def main():
         default_clen = None
 
     spans, musts, skips, vessels, keeps = read_plan(args.plan)
-    for v, a, b, lab in musts:
+    for v, a, b, lab, *_ in musts:
         if is_vessel_label(lab):
             print(
                 f"[warn] single-segment vessel must (verify both clip & cut are included, "
@@ -226,8 +253,11 @@ def main():
     clips, total = pick(score, spans, musts, target, avg, vessels=vessels, keeps=keeps, default_clen=default_clen)
 
     with open(args.out, "w", encoding="utf-8") as f:
-        for v, a, b, _ in clips:
-            f.write(f"{v}|{int(a)}|{int(b)}|\n")
+        for v, a, b, _, sp in clips:
+            if sp is not None and abs(sp - 1.0) >= 1e-6:
+                f.write(f"{v}|{int(a)}|{int(b)}||{sp:g}\n")
+            else:
+                f.write(f"{v}|{int(a)}|{int(b)}|\n")
     chap = args.chapters or args.out.with_name("chapters.txt")
     with open(chap, "w", encoding="utf-8") as f:
         for p, lab in chapters(clips):
