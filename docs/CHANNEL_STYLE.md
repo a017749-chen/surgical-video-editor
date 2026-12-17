@@ -39,7 +39,30 @@
 
 ---
 
-## 三、片段節奏與大血管處理規則
+## 三、核心步驟優先（每支片都要完整剪到該術式最重要的一步）
+
+1. **下 plan 之前先寫出本術式的核心步驟**，並在 contact sheet 與 `review_sheets window` 密集縮圖上標出它的**起訖時間（整段，不是單一時間點）**。預設對照（最終以外科醫師確認為準）：
+
+| 術式 | 核心步驟（必須從開始到完成呈現） |
+|---|---|
+| TEP / TAPP 腹股溝疝氣 | 疝囊（hernia sac）自精索／圓韌帶剝離：從 sac 露出到完全分離 |
+| 橫膈／食道裂孔疝氣 | 疝囊回納與剝離、crural repair、mesh 固定 |
+| 膽管囊腫切除 | 囊腫遠端與肝門端的夾閉切斷；重建篇為 hepaticojejunostomy |
+| 肝切除 | 肝門／Glisson 控制、主要肝靜脈處理、斷肝面 |
+| 繞道／消化道重建 | 吻合本身 |
+| 膽囊切除 | Critical view of safety、cystic duct / artery 夾切 |
+
+2. **時間配比**：核心步驟應占成片約 **40–50%**，且是最長的章節；以 **8–10 段以上、平均分布於起訖之間**的片段呈現整個過程，**不可只挑 2–3 段短片帶過**。其他步驟（建立空間、放 mesh、關閉等）壓縮成各 1 個章節即可。
+3. **plan 寫法**：
+   - 核心段設獨立 `span`，權重為其他段的 **3–5 倍**，並給較短的 `cliplen`（`15`）以增加段數，例如 `span|1|700|1614|2.5|15`，其餘 span `0.5–0.8`。
+   - 起點放一個掛章節名的 `must`（如 `Hernia sac dissection`），中段與結尾每隔約 2–3 分鐘原始時間再放無標籤的 `must`（12–24 秒），確保過程不跳空。
+   - 原因：`highlight_pick` 的補位依 span 長度與權重分配；核心段又長又單調時，在預設權重下會被稀釋，`short` 等短片 preset 尤其明顯。
+   - 必要時提高 `--target`（例：TEP 由 `240` 調到 `330` 秒）。**寧可片長略超出 preset，也不可漏掉核心步驟。**
+4. **render 前檢查**：用 `_chapters.txt` 算出核心章節秒數占比；未達標就回頭加權重或 `must` 重新 pick，不要先 render。
+
+---
+
+## 四、片段節奏與大血管處理規則
 
 1. **片名主打核心技巧整段不剪（`keep`）**：
    - 例如右前 Glisson 鞘蒂剝離或 Laennec's capsule 入路，使用 `keep|vid|start|end|label` 連續保留（數分鐘亦可）。
@@ -51,7 +74,7 @@
 
 ---
 
-## 四、錄影硬體畫面與隱私（PHI）檢查
+## 五、錄影硬體畫面與隱私（PHI）檢查
 
 頻道影片常見三種硬體原生畫面（除極早期 2020 年首播外不額外疊加圖形）：
 - **Stryker 腹腔鏡（16:9）**：右下 `stryker` 浮水印、右上白光／RGB 圖示；ICG 螢光模式為左側 3 格小畫面 ＋ 右側綠螢光主畫面。
@@ -60,7 +83,7 @@
 
 ---
 
-## 五、YouTube 發布與命名規範（2022–2024 標準）
+## 六、YouTube 發布與命名規範（2022–2024 標準）
 
 - **標題**：簡潔英文 `[Modality] [Segment/Procedure] [Approach/Tool]`（例如 `Laparoscopic S5/8 extrahepatic Glissonean approach`、`Laparoscopic S9 HCC excision under ICG scope`），注意拼字與空格（如 `Glissonean`、`segmentectomy`、`including S4b`），**標題與檔名絕不放病人資料**。
 - **說明欄**：留白，或 **1 句精簡英文**說明解剖重點／技術特色；不強制附加字幕或章節。
