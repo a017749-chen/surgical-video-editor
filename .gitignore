@@ -14,3 +14,5 @@ work/
 out/
 __pycache__/
 .venv/
+# Local-only channel inventory (never commit)
+CHANNEL_INVENTORY.md

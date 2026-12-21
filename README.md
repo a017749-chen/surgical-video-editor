@@ -36,6 +36,7 @@
 
 | 步驟 | 指令 | 做什麼 |
 |---|---|---|
+| 0 | 比對本機 `CHANNEL_INVENTORY.md` | 剪輯前確認頻道與待上傳清單是否已有相同或相似術式（清單只存本機、不進 git）；原始病例資料夾只讀，成片放本機輸出根目錄 |
 | 1 | `python -m svedit.keyframe_prep work/ v1.mp4 v2.mp4` | 只解關鍵影格（>100 倍速）：預設每 5 秒縮圖（細抓血管可改 `--step 2`）+ 每秒灰階動作量 |
 | 2 | `python -m svedit.contact_sheets work/ --step 5 --every 3` | 縮圖總覽、ICG 候選、`stats.csv`（若步驟 1 用 `--step 2`，這裡也配 `--step 2`） |
 | 3 | `python -m svedit.pds_clips 術者專案.pds`（有的話） | 讀出術者自己選的片段，可直接當必選片段 |
