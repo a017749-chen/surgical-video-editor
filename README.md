@@ -80,6 +80,16 @@ skip|2|2055|2085                               # 不取（紗布、起霧、鏡�
 - 手術結尾拍到手術室內時綠色可能只有 ~20%，包布規則抓不到，最後一段要手動略過。
 - GTX 1050 Max-Q：3 小時病例步驟 1 約 1.5 分鐘，10 分鐘成品編碼約 3–5 分鐘。
 
+### AI 解說動畫＋手術實景交錯教學片
+
+若要將 AI 創作的解說動畫與真實手術錄影剪在一起，請依 [docs/CHANNEL_STYLE.md](docs/CHANNEL_STYLE.md) §四之一辦理：
+
+1. **先確認版型與終點**：預設採「交錯步進式」（每段動畫步驟後立即接對應手術實景），兩邊皆停在約定的教學終點（例如僅剪到 CVS 確認、不帶入上夾與剪斷）。原始解說檔與手術檔皆只讀。
+2. **正規化解說動畫（`vid 1`）**：於 `_work/<案例代號>/` 轉為 `1920x1080`、`30/1 fps`、`yuv420p`、每 1 秒 keyframe（`-g 30 -keyint_min 30 -sc_threshold 0`）並補靜音 `aac 48000 Hz stereo`（`svedit.render` 要求每個輸入皆有音軌），改版直接沿用。
+3. **直接手寫 `segments.txt` 與 `chapters.txt`**：**不要用 `highlight_pick`**（會把 `vid 1` 全數排到 `vid 2` 前面）；`segments.txt` **不可含 `#` 註解行**（`review_sheets clips` 遇註解會報錯）；改版前先備份 `segments_v1.txt`、`chapters_v1.txt`。
+4. **嚴格里程碑對齊**：動畫維持 `1.0x` 原速、雙軌各自嚴格順時序。開頭勿連續堆太多動畫；實景完成當前步驟再進下一段動畫；同步交織的條件可合併動畫後一次接完；所有剝離電燒須在「停一下／確認」動畫前做完，確認段只留靜止完成視野與必要 ICG，停在未納入器械進場之前。
+5. **重算與驗收**：修改 `segments.txt` 後先刪除 `<輸出檔名不含.mp4>.parts/`（不是 `.mp4.parts/`）再 `render`；以 `review_sheets clips`（render 前）、`ffprobe`（核對總長與 `segments.txt` 加總一致、影音差 `< 0.5s`）、`green_check`、`review_sheets every --step 10`，加上片尾 1 fps `review_sheets window` 逐格確認。
+
 ## 20 分鐘版 / 「夾閉→剪斷」版（舊流程）
 
 
